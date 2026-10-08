@@ -30,7 +30,7 @@ jobs:
         run: ./bin/build-linux-x64/build -g ${{ matrix.gen }} -a "x64 x86" -c "Debug Release" -t "all test" -O 0
 
       - name: Log
-        if: matrix.gen == 'C'
+        if: always() && matrix.gen == 'C'
         run: |
           cat build/Testing/Temporary/LastTest.log
           cat build/x64-Debug/Testing/Temporary/LastTest.log
