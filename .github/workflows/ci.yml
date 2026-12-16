@@ -1,0 +1,118 @@
+name: CI
+
+on:
+  workflow_call:
+    inputs:
+      test:
+        description: Run the Linux and Windows test matrix
+        type: boolean
+        default: true
+      coverage:
+        description: Collect coverage and publish it to Coveralls
+        type: boolean
+        default: true
+      sanitizers:
+        description: Run AddressSanitizer and UndefinedBehaviorSanitizer
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+jobs:
+  test:
+    if: inputs.test
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            generator: M
+          - os: ubuntu-latest
+            generator: C
+          - os: windows-latest
+            generator: C
+    runs-on: ${{ matrix.os }}
+
+    steps:
+      - &checkout
+        uses: actions/checkout@v4
+
+      - &setup-linux
+        name: Install build on Linux
+        shell: bash
+        if: runner.os == 'Linux'
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download --repo cgware/build latest --pattern "build-linux-x64.zip"
+          unzip build-linux-x64.zip
+          chmod +x build-linux-x64/build
+          echo "$RUNNER_TEMP/build-linux-x64" >> "$GITHUB_PATH"
+
+      - name: Install build on Windows
+        shell: pwsh
+        if: runner.os == 'Windows'
+        working-directory: ${{ runner.temp }}
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          gh release download --repo cgware/build latest --pattern "build-windows-x64.zip"
+          Expand-Archive -Path build-windows-x64.zip -DestinationPath .
+          Join-Path $env:RUNNER_TEMP 'build-windows-x64' >> $env:GITHUB_PATH
+
+      - name: Install 32-bit compiler support
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y gcc-multilib
+
+      - name: Build and test
+        run: build -g ${{ matrix.generator }} -a "x64 x86" -c "Debug Release" -t "all test" -O 0
+
+      - name: Show CTest logs
+        if: always() && matrix.generator == 'C'
+        shell: pwsh
+        run: Get-ChildItem -Recurse -File -Filter LastTest.log | Get-Content
+
+  coverage:
+    if: inputs.coverage
+    runs-on: ubuntu-latest
+
+    steps:
+      - *checkout
+      - *setup-linux
+
+      - name: Install LCOV
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y lcov
+
+      - name: Collect coverage
+        run: build -g M -a host -c Debug -t cov -O 0
+
+      - name: Publish coverage
+        uses: coverallsapp/github-action@v2
+
+  sanitizers:
+    if: inputs.sanitizers
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    strategy:
+      fail-fast: false
+      matrix:
+        sanitizer: [address, undefined]
+
+    steps:
+      - *checkout
+      - *setup-linux
+
+      - name: Build and test
+        env:
+          CFLAGS: -O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}
+          LDFLAGS: -fsanitize=${{ matrix.sanitizer }}
+          CMAKE_BUILD_PARALLEL_LEVEL: 2
+          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+        run: build -g C -a host -c Debug -t "all test" -O 0
