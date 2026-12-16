@@ -1,0 +1,55 @@
+name: Merge Dependabot updates
+
+on:
+  workflow_run:
+    workflows: [CI]
+    types: [completed]
+    branches: ['dependabot/github_actions/**']
+
+permissions: {}
+
+jobs:
+  merge:
+    if: >-
+      github.event.workflow_run.event == 'pull_request' &&
+      github.event.workflow_run.path == '.github/workflows/ci-test.yml' &&
+      github.event.workflow_run.conclusion == 'success' &&
+      github.event.workflow_run.actor.login == 'dependabot[bot]' &&
+      github.event.workflow_run.head_repository.full_name == github.repository &&
+      github.event.workflow_run.pull_requests[0].base.ref == 'main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      actions: read
+      checks: read
+      statuses: read
+      pull-requests: read
+      contents: write
+    env:
+      GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      PR_NUMBER: ${{ github.event.workflow_run.pull_requests[0].number }}
+      HEAD_SHA: ${{ github.event.workflow_run.head_sha }}
+
+    steps:
+      # Keep this privileged workflow independent of files and artifacts from the PR.
+      - name: Verify the Dependabot pull request
+        run: |
+          gh api "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER" |
+            jq -e '
+              .user.login == "dependabot[bot]" and
+              .state == "open" and .draft == false and
+              .base.ref == "main" and
+              .head.repo.full_name == env.GITHUB_REPOSITORY and
+              .head.sha == env.HEAD_SHA
+            '
+
+      - name: Wait for all checks to pass
+        run: |
+          gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --watch --fail-fast
+          gh pr checks "$PR_NUMBER" --repo "$GITHUB_REPOSITORY" --json state |
+            jq -e 'length > 0 and all(.[]; .state == "SUCCESS")'
+
+      - name: Merge the tested commit
+        run: |
+          gh api --method PUT "repos/$GITHUB_REPOSITORY/pulls/$PR_NUMBER/merge" \
+            -f sha="$HEAD_SHA" -f merge_method=squash

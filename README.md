@@ -55,3 +55,17 @@ project on pushes and pull requests.
 
 When migrating a project to `ci.yml`, update any branch protection rules that
 refer to the previous check names.
+
+## Dependency updates
+
+Dependabot checks GitHub Actions weekly and groups version updates into one
+pull request. This includes major versions.
+
+After the sample project passes CI, a separate workflow waits for all reported
+checks on the Dependabot pull request to succeed. It squash-merges only the
+tested commit into `main`. Failed, skipped, or cancelled checks leave the pull
+request open. The merge job never checks out pull request code.
+
+The repository must allow squash merges and grant the merge job write access
+to repository contents. Existing branch rules still apply. The shared
+`ci.yml` workflow has no merge permissions.
