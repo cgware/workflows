@@ -8,11 +8,11 @@ on:
         type: boolean
         default: true
       coverage:
-        description: Collect coverage and publish it to Coveralls
+        description: Collect line, function, and branch coverage and publish it to Coveralls
         type: boolean
         default: true
       sanitizers:
-        description: Run AddressSanitizer and UndefinedBehaviorSanitizer
+        description: Run ASan and UBSan with Make and CMake on Linux
         type: boolean
         default: true
 
@@ -69,7 +69,7 @@ jobs:
           sudo apt-get install -y gcc-multilib
 
       - name: Build and test
-        run: build -g ${{ matrix.generator }} -a "x64 x86" -c "Debug Release" -t "all test" -O 0
+        run: build -g ${{ matrix.generator }} -a "x64 x86" -c "Debug Release" -t "all test"
 
       - name: Show CTest logs
         if: always() && matrix.generator == 'C'
@@ -90,7 +90,7 @@ jobs:
           sudo apt-get install -y lcov
 
       - name: Collect coverage
-        run: build -g M -a host -c Debug -t cov -O 0
+        run: build -t cov
 
       - name: Publish coverage
         uses: coverallsapp/github-action@v2
@@ -102,17 +102,16 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        sanitizer: [address, undefined]
+        generator: [M, C]
+        config: [ASan, UBSan]
+    env:
+      ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
+      UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
+      CMAKE_BUILD_PARALLEL_LEVEL: 2
 
     steps:
       - *checkout
       - *setup-linux
 
       - name: Build and test
-        env:
-          CFLAGS: -O1 -g -fno-omit-frame-pointer -fsanitize=${{ matrix.sanitizer }}
-          LDFLAGS: -fsanitize=${{ matrix.sanitizer }}
-          CMAKE_BUILD_PARALLEL_LEVEL: 2
-          ASAN_OPTIONS: detect_leaks=1:halt_on_error=1
-          UBSAN_OPTIONS: print_stacktrace=1:halt_on_error=1
-        run: build -g C -a host -c Debug -t "all test" -O 0
+        run: build -g ${{ matrix.generator }} -c ${{ matrix.config }} -t "all test"

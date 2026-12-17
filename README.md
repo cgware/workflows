@@ -29,8 +29,8 @@ The three jobs run independently. Set these boolean inputs under
 | Input | Default | Effect when enabled |
 | --- | --- | --- |
 | `test` | `true` | Run Linux Make and CMake tests and Windows CMake tests for x64 and x86 in Debug and Release. |
-| `coverage` | `true` | Collect Linux coverage and publish it to Coveralls. |
-| `sanitizers` | `true` | Run separate Linux ASan with leak detection and UBSan jobs for the project and its dependencies. |
+| `coverage` | `true` | Collect line, function, and branch coverage on Linux and publish it to Coveralls. |
+| `sanitizers` | `true` | Run ASan with leak detection and UBSan with both Make and CMake on Linux. |
 
 The jobs use the published cgware/build CLI. Projects with custom checks can
 disable a shared job and define their own job alongside the caller.
@@ -49,6 +49,11 @@ All job definitions live in `ci.yml`. The test matrix runs Make and CMake on
 Linux and CMake on Windows. The coverage and sanitizer jobs reuse the Linux
 installation step. Each runner installs the released CLI outside the checkout
 and adds it to `PATH`.
+
+The coverage job runs `build -t cov`. The sanitizer matrix uses the CLI's
+built-in `ASan` and `UBSan` configurations to build and test the project and
+its dependencies. To reproduce a sanitizer job locally, run
+`build -g M -c ASan -t "all test"` or `build -g C -c UBSan -t "all test"`.
 
 `ci-test.yml` calls the local `ci.yml` with its defaults to exercise the sample
 project on pushes and pull requests.
